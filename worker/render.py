@@ -1136,6 +1136,211 @@ def generate_cloudflare_background(scene, project, destination):
     return str(destination)
 
 
+
+def _sheet_ink_line(draw, points, width, rng, color=INK):
+    """Draw a stable double-pass ink stroke with slight hand-made edge variation."""
+    points = [(int(x), int(y)) for x, y in points]
+    if len(points) < 2:
+        return
+    draw.line(points, fill=color, width=max(2, int(width)), joint="curve")
+    for _ in range(2):
+        jittered = [
+            (int(x + rng.uniform(-1.8, 1.8)), int(y + rng.uniform(-1.8, 1.8)))
+            for x, y in points
+        ]
+        draw.line(jittered, fill=(54, 52, 46), width=max(1, int(width * .24)), joint="curve")
+
+
+def _sheet_draw_head(draw, cx, cy, radius, view, expression, rng):
+    """Draw one view or expression of the same round-headed stick character."""
+    view = str(view or "front").lower()
+    if view == "side":
+        bounds = (cx-radius*.76, cy-radius, cx+radius*.76, cy+radius)
+    else:
+        bounds = (cx-radius, cy-radius, cx+radius, cy+radius)
+    draw.ellipse(bounds, fill=(246, 242, 229), outline=INK, width=max(4, int(radius*.13)))
+
+    if view == "back":
+        for points in (
+            [(cx-radius*.72,cy-radius*.36),(cx-radius*.42,cy-radius*.88),(cx-radius*.08,cy-radius*.76)],
+            [(cx-radius*.38,cy-radius*.84),(cx,cy-radius*1.02),(cx+radius*.34,cy-radius*.76)],
+            [(cx+radius*.12,cy-radius*.78),(cx+radius*.72,cy-radius*.44),(cx+radius*.54,cy-radius*.08)],
+        ):
+            _sheet_ink_line(draw, points, max(3,int(radius*.09)), rng)
+        return
+
+    if view == "side":
+        eye_x = cx + radius*.28
+        eye_y = cy - radius*.12
+        draw.ellipse((eye_x-radius*.12,eye_y-radius*.16,eye_x+radius*.12,eye_y+radius*.16), fill=INK)
+        draw.arc((cx+radius*.16,cy+radius*.10,cx+radius*.62,cy+radius*.42), 8, 155, fill=INK, width=max(2,int(radius*.07)))
+    else:
+        eye_offset = radius*.34
+        left_eye = (cx-eye_offset,cy-radius*.10)
+        right_eye = (cx+eye_offset,cy-radius*.10)
+        if view == "three-quarter":
+            draw.ellipse((left_eye[0]-radius*.12,left_eye[1]-radius*.16,left_eye[0]+radius*.12,left_eye[1]+radius*.16),fill=INK)
+            draw.ellipse((right_eye[0]-radius*.09,right_eye[1]-radius*.15,right_eye[0]+radius*.09,right_eye[1]+radius*.15),fill=INK)
+        else:
+            for ex,ey in (left_eye,right_eye):
+                draw.ellipse((ex-radius*.12,ey-radius*.16,ex+radius*.12,ey+radius*.16),fill=INK)
+
+        if expression == "surprised":
+            for ex in (cx-radius*.40,cx+radius*.13):
+                draw.arc((ex,cy-radius*.55,ex+radius*.30,cy-radius*.23),190,350,fill=INK,width=max(3,int(radius*.07)))
+            draw.ellipse((cx-radius*.13,cy+radius*.18,cx+radius*.13,cy+radius*.56),outline=INK,width=max(3,int(radius*.07)))
+        elif expression == "concerned":
+            _sheet_ink_line(draw,[(cx-radius*.52,cy-radius*.28),(cx-radius*.20,cy-radius*.42)],max(3,int(radius*.07)),rng)
+            _sheet_ink_line(draw,[(cx+radius*.20,cy-radius*.42),(cx+radius*.52,cy-radius*.28)],max(3,int(radius*.07)),rng)
+            draw.arc((cx-radius*.18,cy+radius*.20,cx+radius*.18,cy+radius*.54),195,345,fill=INK,width=max(3,int(radius*.06)))
+        elif expression == "weary":
+            _sheet_ink_line(draw,[(cx-radius*.52,cy-radius*.22),(cx-radius*.20,cy-radius*.18)],max(3,int(radius*.07)),rng)
+            _sheet_ink_line(draw,[(cx+radius*.20,cy-radius*.18),(cx+radius*.52,cy-radius*.22)],max(3,int(radius*.07)),rng)
+            _sheet_ink_line(draw,[(cx-radius*.17,cy+radius*.34),(cx+radius*.17,cy+radius*.34)],max(3,int(radius*.06)),rng)
+        elif expression == "resolved":
+            _sheet_ink_line(draw,[(cx-radius*.52,cy-radius*.36),(cx-radius*.20,cy-radius*.25)],max(3,int(radius*.07)),rng)
+            _sheet_ink_line(draw,[(cx+radius*.20,cy-radius*.25),(cx+radius*.52,cy-radius*.36)],max(3,int(radius*.07)),rng)
+            _sheet_ink_line(draw,[(cx-radius*.17,cy+radius*.34),(cx+radius*.17,cy+radius*.34)],max(3,int(radius*.07)),rng)
+        else:
+            draw.arc((cx-radius*.18,cy+radius*.18,cx+radius*.18,cy+radius*.48),10,170,fill=INK,width=max(3,int(radius*.06)))
+        if expression == "neutral":
+            draw.arc((cx-radius*.58,cy-radius*.54,cx-radius*.10,cy-radius*.23),195,340,fill=INK,width=max(3,int(radius*.06)))
+            draw.arc((cx+radius*.10,cy-radius*.54,cx+radius*.58,cy-radius*.23),200,345,fill=INK,width=max(3,int(radius*.06)))
+
+    _sheet_ink_line(draw,[(cx-radius*.58,cy-radius*.73),(cx-radius*.30,cy-radius*1.05),
+                          (cx-radius*.02,cy-radius*.86),(cx+radius*.22,cy-radius*1.04)],
+                    max(3,int(radius*.07)),rng)
+
+
+def _sheet_draw_figure(draw, cx, top, scale, view, expression, pose, rng, scarf):
+    """Draw a full-body character pose with the same open stick anatomy as the video."""
+    pose = str(pose or "standing").lower()
+    view = "back" if pose == "turning away" else str(view or "front").lower()
+    head_cy = top + 44*scale
+    radius = 38*scale
+    _sheet_draw_head(draw,cx,head_cy,radius,view,expression,rng)
+
+    neck=(cx,head_cy+radius-1*scale)
+    shoulder_y=top+112*scale
+    waist_y=top+218*scale
+    if pose == "sitting":
+        waist_y=top+198*scale
+    shoulder_l=(cx-4*scale,shoulder_y)
+    shoulder_r=(cx+4*scale,shoulder_y)
+    hip=(cx,waist_y)
+    _sheet_ink_line(draw,[neck,hip],max(4,int(5*scale)),rng)
+
+    scarf_y=neck[1]+2*scale
+    draw.polygon([(cx-11*scale,scarf_y),(cx+11*scale,scarf_y),
+                  (cx+6*scale,scarf_y+12*scale),(cx-6*scale,scarf_y+12*scale)],
+                 fill=scarf,outline=INK)
+    _sheet_ink_line(draw,[(cx+3*scale,scarf_y+8*scale),
+                          (cx+13*scale,scarf_y+27*scale)],max(2,int(4*scale)),rng,scarf)
+    _sheet_ink_line(draw,[(cx+2*scale,top+135*scale),(cx-8*scale,waist_y-7*scale)],
+                    max(2,int(3*scale)),rng,scarf)
+
+    if pose == "walking":
+        elbows=[(cx-42*scale,shoulder_y+28*scale),(cx+42*scale,shoulder_y+58*scale)]
+        hands=[(cx-62*scale,shoulder_y+72*scale),(cx+60*scale,shoulder_y+18*scale)]
+        knees=[(cx-31*scale,waist_y+62*scale),(cx+36*scale,waist_y+86*scale)]
+        feet=[(cx-78*scale,waist_y+142*scale),(cx+76*scale,waist_y+137*scale)]
+    elif pose == "sitting":
+        elbows=[(cx-38*scale,shoulder_y+55*scale),(cx+38*scale,shoulder_y+55*scale)]
+        hands=[(cx-30*scale,waist_y+48*scale),(cx+30*scale,waist_y+48*scale)]
+        knees=[(cx-48*scale,waist_y+78*scale),(cx+48*scale,waist_y+78*scale)]
+        feet=[(cx-82*scale,waist_y+78*scale),(cx+82*scale,waist_y+78*scale)]
+    elif pose == "looking up":
+        elbows=[(cx-40*scale,shoulder_y+52*scale),(cx+34*scale,shoulder_y-6*scale)]
+        hands=[(cx-50*scale,shoulder_y+78*scale),(cx+54*scale,shoulder_y-24*scale)]
+        knees=[(cx-22*scale,waist_y+74*scale),(cx+22*scale,waist_y+74*scale)]
+        feet=[(cx-35*scale,waist_y+146*scale),(cx+35*scale,waist_y+146*scale)]
+    elif pose == "turning away":
+        elbows=[(cx-38*scale,shoulder_y+44*scale),(cx+38*scale,shoulder_y+44*scale)]
+        hands=[(cx-54*scale,shoulder_y+82*scale),(cx+54*scale,shoulder_y+82*scale)]
+        knees=[(cx-23*scale,waist_y+72*scale),(cx+23*scale,waist_y+72*scale)]
+        feet=[(cx-38*scale,waist_y+146*scale),(cx+38*scale,waist_y+146*scale)]
+    else:
+        elbows=[(cx-42*scale,shoulder_y+54*scale),(cx+42*scale,shoulder_y+54*scale)]
+        hands=[(cx-50*scale,waist_y-6*scale),(cx+50*scale,waist_y-6*scale)]
+        knees=[(cx-22*scale,waist_y+72*scale),(cx+22*scale,waist_y+72*scale)]
+        feet=[(cx-36*scale,waist_y+146*scale),(cx+36*scale,waist_y+146*scale)]
+
+    if view == "side":
+        shoulder_l=(cx-1*scale,shoulder_y)
+        shoulder_r=(cx+1*scale,shoulder_y)
+        elbows=[(cx-13*scale,shoulder_y+48*scale),(cx+24*scale,shoulder_y+58*scale)]
+        hands=[(cx-12*scale,waist_y-2*scale),(cx+28*scale,waist_y+3*scale)]
+        knees=[(cx-8*scale,waist_y+72*scale),(cx+12*scale,waist_y+72*scale)]
+        feet=[(cx-10*scale,waist_y+146*scale),(cx+24*scale,waist_y+146*scale)]
+
+    for shoulder,elbow,hand in ((shoulder_l,elbows[0],hands[0]),(shoulder_r,elbows[1],hands[1])):
+        _sheet_ink_line(draw,[shoulder,elbow,hand],max(4,int(5*scale)),rng)
+        rr=max(3,int(3*scale))
+        draw.ellipse((elbow[0]-rr,elbow[1]-rr,elbow[0]+rr,elbow[1]+rr),fill=INK)
+    for hip_x,knee,foot in ((cx-3*scale,knees[0],feet[0]),(cx+3*scale,knees[1],feet[1])):
+        _sheet_ink_line(draw,[(hip_x,waist_y),knee,foot],max(4,int(5*scale)),rng)
+        rr=max(3,int(3*scale))
+        draw.ellipse((knee[0]-rr,knee[1]-rr,knee[0]+rr,knee[1]+rr),fill=INK)
+        _sheet_ink_line(draw,[foot,(foot[0]+17*scale,foot[1])],max(4,int(6*scale)),rng)
+
+
+def render_character_sheet(project, destination):
+    """Create one real 4-view / 5-expression / 5-pose character reference image."""
+    width,height=2400,1650
+    image=Image.new("RGB",(width,height),(237,232,218))
+    draw=ImageDraw.Draw(image)
+    lead=project.get("lead_character","Narrator")
+    hex_color=project.get("characters",{}).get(lead,{}).get("color","#34465a")
+    try:
+        scarf=tuple(int(hex_color[i:i+2],16) for i in (1,3,5))
+    except (TypeError,ValueError):
+        scarf=(52,70,90)
+    rng=random.Random(20261202)
+    title_font=font(42,True)
+    row_font=font(27,True)
+    label_font=font(22,True)
+    draw.text((58,24),"STICKMAN CHARACTER REFERENCE",font=title_font,fill=INK)
+    draw.text((60,94),"FOUR CONSISTENT VIEWS",font=row_font,fill=(76,73,65))
+    draw.text((60,625),"FIVE EXPRESSIONS",font=row_font,fill=(76,73,65))
+    draw.text((60,1045),"FIVE STORY-READY POSES",font=row_font,fill=(76,73,65))
+
+    view_specs=[("FRONT","front"),("THREE-QUARTER","three-quarter"),("SIDE","side"),("BACK","back")]
+    view_cell=600
+    for index,(label,view) in enumerate(view_specs):
+        x0=index*view_cell
+        draw.rectangle((x0+20,130,x0+view_cell-20,600),outline=(181,173,157),width=2)
+        _sheet_draw_figure(draw,x0+view_cell/2,165,.95,view,"neutral","standing",rng,scarf)
+        draw.text((x0+view_cell/2,555),label,font=label_font,fill=INK,anchor="mm")
+
+    expressions=[
+        ("NEUTRAL","neutral"),("CONCERNED","concerned"),("SURPRISED","surprised"),
+        ("WEARY","weary"),("RESOLVED","resolved")
+    ]
+    expr_cell=480
+    for index,(label,expression) in enumerate(expressions):
+        x0=index*expr_cell
+        draw.rectangle((x0+12,665,x0+expr_cell-12,1008),outline=(181,173,157),width=2)
+        _sheet_draw_head(draw,x0+expr_cell/2,800,55,"front",expression,rng)
+        draw.text((x0+expr_cell/2,958),label,font=label_font,fill=INK,anchor="mm")
+
+    poses=[
+        ("STANDING","standing"),("WALKING","walking"),("SITTING","sitting"),
+        ("LOOKING UP","looking up"),("TURNING AWAY","turning away")
+    ]
+    for index,(label,pose) in enumerate(poses):
+        x0=index*expr_cell
+        draw.rectangle((x0+12,1080,x0+expr_cell-12,1608),outline=(181,173,157),width=2)
+        view="back" if pose=="turning away" else "front"
+        _sheet_draw_figure(draw,x0+expr_cell/2,1115,.84,view,"neutral",pose,rng,scarf)
+        draw.text((x0+expr_cell/2,1558),label,font=label_font,fill=INK,anchor="mm")
+
+    apply_house_texture(image, 4242)
+    destination=Path(destination)
+    destination.parent.mkdir(parents=True,exist_ok=True)
+    image.save(destination,format="PNG",optimize=True)
+    return str(destination)
+
+
 def draw_frame(scene,project,frame,total_frames,out):
     # Draw above delivery resolution, then downsample once with Lanczos. This
     # smooths the hand-inked linework and small facial details without changing

@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 
 from app.research import research_topic
 from app.story import IDEAS, make_project, parse_production_brief
-from worker.render import dimensions, render_project
+from worker.render import dimensions, render_project, render_character_sheet
 
 DATA = Path(os.getenv("DATA_DIR", "/data")).resolve()
 PROJECTS = DATA / "projects"
@@ -31,6 +31,7 @@ app = FastAPI(title="Stickman Studio AI", version="3.1.0")
 
 class Request(BaseModel):
     topic: str = Field(min_length=3, max_length=500)
+    project_id: str | None = Field(default=None, max_length=36)
     duration_seconds: int = Field(default=60, ge=15, le=int(os.getenv("MAX_VIDEO_SECONDS", "600")))
     aspect_ratio: str = Field(default="16:9", pattern=r"^\d{1,2}:\d{1,2}$")
     narration_script: str = Field(default="", max_length=30000)
@@ -73,6 +74,22 @@ def project_folder(project_id):
     if folder.parent != PROJECTS.resolve():
         raise HTTPException(404, "Project not found")
     return folder
+
+
+def ensure_character_sheet(project, folder):
+    folder = Path(folder).resolve()
+    if folder.parent != PROJECTS.resolve():
+        raise HTTPException(404, "Project folder not found")
+    path = folder / "character-sheet.png"
+    if not path.is_file():
+        try:
+            render_character_sheet(project, path)
+        except Exception as exc:
+            raise HTTPException(503, "Character sheet generation failed: " + str(exc)[:300]) from exc
+    project["character_sheet_path"] = str(path)
+    project["character_sheet_status"] = "generated"
+    project["character_sheet_url"] = f"/api/projects/{project['project_id']}/character-sheet"
+    return path
 
 
 def validate_aspect_ratio(value):
@@ -260,6 +277,7 @@ def queue_projects(projects):
             project_id = safe_uuid(project["project_id"], "project")
             folder = project_folder(project_id)
             folder.mkdir(parents=True, exist_ok=True)
+            ensure_character_sheet(project, folder)
             save_json(folder / "project.json", project)
             job_id = str(uuid.uuid4())
             job = {
@@ -373,12 +391,31 @@ def build_request_project(req):
 
 @app.post("/api/prepare")
 def prepare(req: Request):
-    return {"project": build_request_project(req)}
+    project = build_request_project(req)
+    folder = project_folder(project["project_id"])
+    folder.mkdir(parents=True, exist_ok=True)
+    ensure_character_sheet(project, folder)
+    save_json(folder / "project.json", project)
+    return {"project": project, "character_sheet_url": project["character_sheet_url"]}
 
 
 @app.post("/api/projects")
 def create(req: Request):
-    project = validate_renderable_project(build_request_project(req))
+    if req.project_id:
+        folder = project_folder(req.project_id)
+        path = folder / "project.json"
+        if not path.is_file():
+            raise HTTPException(404, "Prepared project not found")
+        project = json.loads(path.read_text(encoding="utf-8"))
+        if (str(req.topic).strip().casefold() != str(project.get("topic", "")).casefold()
+                or req.duration_seconds != project.get("duration_seconds")
+                or validate_aspect_ratio(req.aspect_ratio) != project.get("aspect_ratio")):
+            raise HTTPException(409, "The prepared project, duration and locked aspect ratio must match.")
+        if req.research_sources:
+            project["research_sources"] = validate_sources(req.research_sources)
+    else:
+        project = build_request_project(req)
+    project = validate_renderable_project(project)
     job = queue_project(project)
     return {"project": project, "job": job}
 
@@ -477,6 +514,15 @@ def project_status(project_id):
     return {"project_id": project_id, "title": project.get("title"), "status": project.get("status"),
             "duration_seconds": project.get("duration_seconds"), "aspect_ratio": project.get("aspect_ratio"),
             "scene_count": project.get("scene_count"), "job": job}
+
+
+@app.get("/api/projects/{project_id}/character-sheet")
+def character_sheet(project_id):
+    folder = project_folder(project_id)
+    path = (folder / "character-sheet.png").resolve()
+    if path.parent != folder.resolve() or not path.is_file():
+        raise HTTPException(404, "Character sheet not ready")
+    return FileResponse(path, media_type="image/png", filename="character-sheet.png")
 
 
 @app.get("/api/projects/{project_id}/thumbnail")

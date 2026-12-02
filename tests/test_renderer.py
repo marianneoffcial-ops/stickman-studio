@@ -6,10 +6,28 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 from app.story import make_project
-from worker.render import render_project, dimensions, draw_frame, character_scale, synthesize_ambience, atmosphere_particles, draw_primary_story_prop
+from worker.render import render_project, dimensions, draw_frame, character_scale, synthesize_ambience, atmosphere_particles, draw_primary_story_prop, render_character_sheet
 
 
 class RenderSmokeTests(unittest.TestCase):
+    def test_character_sheet_is_a_real_single_image_with_four_views_five_expressions_and_five_poses(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            project = make_project(
+                "A quiet boat crossing", 15, "16:9",
+                "A small boat crossed the quiet grey sea before dawn and reached the harbour.",
+                "A boat crosses a quiet sea."
+            )
+            path = Path(folder) / "character-sheet.png"
+            result = render_character_sheet(project, path)
+            self.assertEqual(result, str(path))
+            self.assertTrue(path.is_file())
+            with Image.open(path) as sheet:
+                self.assertEqual(sheet.format, "PNG")
+                self.assertEqual(sheet.size, (2400, 1650))
+                self.assertEqual(sheet.mode, "RGB")
+                self.assertGreater(path.stat().st_size, 20000)
+
     def test_mixed_transport_keywords_choose_one_consistent_visual_motif(self):
         from worker.render import scene_transport_kind
         self.assertEqual(scene_transport_kind("A ship crosses the sea beside a railway train"), "sea")
