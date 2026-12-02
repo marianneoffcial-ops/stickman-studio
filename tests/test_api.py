@@ -10,7 +10,7 @@ os.environ.setdefault("DATA_DIR", tempfile.mkdtemp(prefix="stickman-api-tests-")
 
 from fastapi import HTTPException
 from app.main import (
-    JOBS, PROJECTS, Request, _render_work, download, health, preview, preview_frame, project_folder, queue_projects, safe_uuid,
+    JOBS, PROJECTS, Request, _render_work, character_sheet, create, download, health, prepare, preview, preview_frame, project_folder, queue_projects, safe_uuid,
     save_json, validate_aspect_ratio, validate_renderable_project, validate_sources,
     verify_mp4
 )
@@ -73,6 +73,38 @@ class ProductionApiTests(unittest.TestCase):
         self.assertEqual(clean[0]["url"], "https://example.org/page")
         with self.assertRaises(HTTPException):
             validate_sources([{"title": "Bad", "url": "javascript:alert(1)"}])
+
+    def test_prepare_persists_real_character_sheet_and_render_reuses_the_prepared_project(self):
+        topic = "A quiet boat crossing"
+        script = "A small boat crossed the quiet grey sea before dawn and reached the harbour. " * 4
+        request = Request(
+            topic=topic, duration_seconds=15, aspect_ratio="16:9",
+            narration_script=script, storyboard="A boat crosses a quiet sea."
+        )
+        prepared = prepare(request)
+        project = prepared["project"]
+        project_id = project["project_id"]
+        folder = PROJECTS / project_id
+        try:
+            self.assertEqual(project["character_sheet_status"], "generated")
+            self.assertEqual(prepared["character_sheet_url"], f"/api/projects/{project_id}/character-sheet")
+            self.assertTrue((folder / "character-sheet.png").is_file())
+            sheet_response = character_sheet(project_id)
+            self.assertEqual(sheet_response.media_type, "image/png")
+            payload = Request(
+                project_id=project_id, topic=topic, duration_seconds=15, aspect_ratio="16:9",
+                narration_script=script, storyboard="A boat crosses a quiet sea."
+            )
+            with patch("app.main.RENDER_POOL.submit", return_value=None):
+                created = create(payload)
+            self.assertEqual(created["project"]["project_id"], project_id)
+            self.assertEqual(created["job"]["project_id"], project_id)
+        finally:
+            for job_id, job in list(JOBS.items()):
+                if job.get("project_id") == project_id:
+                    JOBS.pop(job_id, None)
+            import shutil
+            shutil.rmtree(folder, ignore_errors=True)
 
     def test_render_rejects_missing_scene_narration(self):
         project = make_project("A quiet boat crossing", 15, "16:9", "", "")

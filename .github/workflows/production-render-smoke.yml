@@ -121,6 +121,9 @@ jobs:
               }
               prepared = call("/api/prepare", payload)
               project = prepared["project"]
+              assert project["character_sheet_status"] == "generated"
+              assert project["character_sheet_url"] == f"/api/projects/{project['project_id']}/character-sheet"
+              payload["project_id"] = project["project_id"]
               assert project["scene_count"] == count
               assert project["duration_seconds"] == duration
               assert project["aspect_ratio"] == ratio
@@ -227,6 +230,14 @@ jobs:
               assert thumb_stream["width"] == 1280 and thumb_stream["height"] == 720, thumb_meta
               assert thumbnail_path.read_bytes().startswith(bytes([255, 216]))
 
+              character_sheet_path = out / (name + "-character-sheet.png")
+              with urllib.request.urlopen(base + "/api/projects/" + current["project_id"] + "/character-sheet", timeout=120) as response:
+                  character_sheet_path.write_bytes(response.read())
+              character_sheet_meta = ffprobe(character_sheet_path)
+              character_sheet_stream = character_sheet_meta["streams"][0]
+              assert character_sheet_stream["width"] == 2400 and character_sheet_stream["height"] == 1650, character_sheet_meta
+              assert character_sheet_stream["codec_name"] == "png", character_sheet_meta
+
               if duration == 60:
                   scene_filter = "fps=1/4,scale=180:-1,tile=5x3"
                   motion_filter = "fps=1,scale=160:-1,tile=10x6"
@@ -252,6 +263,8 @@ jobs:
                   "background_generation": generation,
                   "video_bytes": video_path.stat().st_size,
                   "thumbnail_bytes": thumbnail_path.stat().st_size,
+                  "character_sheet_bytes": character_sheet_path.stat().st_size,
+                  "character_sheet_probe": character_sheet_meta,
                   "video_probe": video_meta,
                   "thumbnail_probe": thumb_meta,
                   "prompt_report": prompt_report,
